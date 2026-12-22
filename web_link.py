@@ -4,7 +4,7 @@ if str(u) != '7995243814':
 secret = libs.Random.randomHex(48)
 Bot.saveData('web_secret', secret)
 cfg = Bot.getData('store_config') or {}
-cfg['app_url'] = 'https://bot-store-ona2.onrender.com/index.html'
+cfg['app_url'] = 'https://bot-store-u8sf.onrender.com/index.html'
 Bot.saveData('store_config', cfg)
 url = libs.Webhook.getUrlFor('/web_api', user_id=u)
 bot.sendMessage('TBC_WEBHOOK_URL\n' + url)
