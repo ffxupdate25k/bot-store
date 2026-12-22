@@ -16,7 +16,9 @@ const tg=window.Telegram.WebApp;tg.ready();tg.expand();
 let S,page='home',pay={rows:[],note:''},busy=false,timer;
 const $=i=>document.getElementById(i);
 const x=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const num=v=>{const n=Number(v);return Number.isFinite(n)?n:0};\nconst money=(v,c)=>(c==='NGN'?'₦':'$')+num(v).toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2});\nconst arr=v=>Array.isArray(v)?v:[];
+const num=v=>{const n=Number(v);return Number.isFinite(n)?n:0};
+const money=(v,c)=>(c==='NGN'?'₦':'$')+num(v).toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2});
+const arr=v=>Array.isArray(v)?v:[];
 const btn=(label,a,p={},cls='')=>`<button class="${cls}" data-a="${a}" data-p="${x(JSON.stringify(p))}">${label}</button>`;
 const go=(label,to,cls='')=>`<button class="${cls}" data-go="${to}">${label}</button>`;
 const form=(a,fields,label,p={})=>`<form data-a="${a}" data-p="${x(JSON.stringify(p))}">${fields.map(([k,ph,area])=>area?`<textarea name="${k}" rows="3" placeholder="${ph}"></textarea>`:`<input name="${k}" placeholder="${ph}">`).join('')}<button class="w wide">${label}</button></form>`;
@@ -27,7 +29,11 @@ async function call(a,p={}){
   try{
     const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData,a,p})});
     const d=await r.json();if(d.error)throw Error(d.error);
-    S=d.state&&typeof d.state==='object'?d.state:{};\n    S.name=S.name||'User';S.cur=S.cur==='NGN'?'NGN':'USD';S.orders=arr(S.orders);S.bots=arr(S.bots);\n    S.total=num(S.total);S.done=num(S.done);S.NGN=num(S.NGN);S.USD=num(S.USD);S.ref=S.ref||'';\n    S.adm=S.adm&&typeof S.adm==='object'?S.adm:{};S.adm.products=arr(S.adm.products);S.adm.orders=arr(S.adm.orders);S.adm.ideas=arr(S.adm.ideas);S.adm.withdrawals=arr(S.adm.withdrawals);S.adm.stats=S.adm.stats||{};S.adm.set=S.adm.set||{};\n    $('t').style.display='none';if(d.msg)toast(d.msg);
+    S=d.state&&typeof d.state==='object'?d.state:{};
+    S.name=S.name||'User';S.cur=S.cur==='NGN'?'NGN':'USD';S.orders=arr(S.orders);S.bots=arr(S.bots);
+    S.total=num(S.total);S.done=num(S.done);S.NGN=num(S.NGN);S.USD=num(S.USD);S.ref=S.ref||'';
+    S.adm=S.adm&&typeof S.adm==='object'?S.adm:{};S.adm.products=arr(S.adm.products);S.adm.orders=arr(S.adm.orders);S.adm.ideas=arr(S.adm.ideas);S.adm.withdrawals=arr(S.adm.withdrawals);S.adm.stats=S.adm.stats||{};S.adm.set=S.adm.set||{};
+    $('t').style.display='none';if(d.msg)toast(d.msg);
     if(d.pay){pay=d.pay&&typeof d.pay==='object'?d.pay:{rows:[],note:''};pay.rows=arr(pay.rows);page='pay'}
     show(page);
   }catch(e){toast(e.message);if(!S)$('m').innerHTML=none(x(e.message)+'\n\n'+btn('Try again','state'))}
