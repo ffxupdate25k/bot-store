@@ -1,0 +1,38 @@
+const http=require('http'),fs=require('fs'),crypto=require('crypto');
+const {BOT_TOKEN,TBC_WEBHOOK_URL,API_SECRET,PORT=3000}=process.env;
+const hmac=(k,d)=>crypto.createHmac('sha256',k).update(d);
+function user(init){
+  const p=new URLSearchParams(init),hash=p.get('hash')||'';p.delete('hash');
+  const check=[...p].map(([k,v])=>k+'='+v).sort().join('\n');
+  const good=hmac(hmac('WebAppData',BOT_TOKEN).digest(),check).digest('hex');
+  if(hash.length!==64||!crypto.timingSafeEqual(Buffer.from(hash),Buffer.from(good)))return null;
+  if(Date.now()/1000-p.get('auth_date')>86400)return null;
+  return JSON.parse(p.get('user'));
+}
+// Telebot Creator may wrap the webhook reply, so look for our "bs" key at any depth
+function find(v){
+  if(typeof v==='string'){try{v=JSON.parse(v)}catch{return}}
+  if(!v||typeof v!=='object')return;
+  if(v.bs)return v.bs;
+  for(const x of Object.values(v)){const r=find(x);if(r)return r}
+}
+const send=(res,code,body,type='application/json')=>{res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store'});res.end(type==='application/json'?JSON.stringify(body):body)};
+http.createServer((req,res)=>{
+  const path=req.url.split('?')[0];
+  if(req.method==='GET'&&(path==='/'||path==='/index.html'))return send(res,200,fs.readFileSync(__dirname+'/index.html'),'text/html; charset=utf-8');
+  if(req.method!=='POST'||path!=='/api')return send(res,404,{error:'Not found'});
+  let raw='';
+  req.on('data',c=>{raw+=c;if(raw.length>20000)req.destroy()});
+  req.on('end',async()=>{
+    try{
+      if(!BOT_TOKEN||!TBC_WEBHOOK_URL||!API_SECRET)return send(res,500,{error:'Server is missing BOT_TOKEN, TBC_WEBHOOK_URL or API_SECRET.'});
+      const {initData,a,p}=JSON.parse(raw),u=user(initData||'');
+      if(!u)return send(res,401,{error:'Close the app and open it again from the bot.'});
+      const r=await fetch(TBC_WEBHOOK_URL,{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(90000),
+        body:JSON.stringify({secret:API_SECRET,uid:String(u.id),name:u.first_name||'',a,p:p||{}})});
+      const text=await r.text(),out=find(text);
+      if(!out){console.log('Unexpected bot reply',r.status,text.slice(0,500));return send(res,502,{error:'The bot did not answer. Check that it is running and /web_api is saved.'})}
+      send(res,200,out);
+    }catch(e){console.log(e.message);send(res,500,{error:'Could not reach the bot. Try again.'})}
+  });
+}).listen(PORT,()=>console.log('Bot Store on '+PORT));

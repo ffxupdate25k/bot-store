@@ -1,0 +1,1 @@
+{"name":"bot-store","version":"2.0.0","private":true,"scripts":{"start":"node srv.js"},"engines":{"node":">=18"}}
