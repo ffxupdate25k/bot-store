@@ -20,6 +20,8 @@ cur = User.getData('store_currency', user=uid) or 'NGN'
 email = User.getData('telebot_email', user=uid) or ''
 msg = ''
 pay = None
+found = None
+listing = None
 val = str(p.get('v') or '').strip()
 pid = str(p.get('id') or '')
 item = None
@@ -42,12 +44,63 @@ elif a == 'email':
         msg = 'Email saved.'
     else:
         msg = 'That email is not valid.'
-elif a == 'idea' and val:
-    iid = str(Bot.genId())
-    ideas.append({'id': iid, 'user_id': uid, 'idea': val[:1500], 'slides': [], 'status': 'pending'})
-    Bot.saveData('store_ideas', ideas)
-    bot.sendMessage('New idea ' + iid + ' from ' + uid + ':\n' + val[:1500], chat_id=int(ADMIN))
-    msg = 'Your idea was sent to the admin.'
+elif a in ['idea', 'idea_change'] and val:
+    old = User.getData('idea_screens', user=uid) or []
+    used = int(User.getData('idea_changes', user=uid) or 0)
+    idea = val[:1500] if a == 'idea' else User.getData('idea_text', user=uid)
+    if a == 'idea_change' and used >= 5:
+        msg = 'Change limit reached. Send it or cancel.'
+    elif idea:
+        User.saveData('idea_text', idea, user=uid)
+        User.saveData('idea_changes', 0 if a == 'idea' else used + 1, user=uid)
+        screens = []
+        prompt = 'You design Telegram bot screens. Reply ONLY in this plain format, 3 to 4 times, no markdown, no emojis:\nSCREEN: short title\nTEXT: the bot message in under 180 characters on one line\nBUTTONS: up to 5 short labels separated by |\n\nBot idea: ' + idea
+        if a == 'idea_change':
+            prompt += '\n\nPrevious design: ' + str(old) + '\nApply this change: ' + val[:600]
+        try:
+            model = cfg.get('gemini_model') or 'gemini-3.5-flash-lite'
+            r = HTTP.post('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', headers={'x-goog-api-key': cfg.get('gemini_key'), 'Content-Type': 'application/json'}, json={'contents': [{'parts': [{'text': prompt}]}]}).json()
+            for line in ''.join([str(z.get('text', '')) for z in r['candidates'][0]['content']['parts']]).split('\n'):
+                tag = line.replace('*', '').strip().split(':', 1)
+                if len(tag) != 2:
+                    continue
+                k = tag[0].strip().upper()
+                v = tag[1].strip()
+                if k == 'SCREEN' and len(screens) < 4:
+                    screens.append({'title': v[:40], 'text': '', 'buttons': []})
+                elif k == 'TEXT' and screens:
+                    screens[-1]['text'] = v[:220]
+                elif k == 'BUTTONS' and screens:
+                    screens[-1]['buttons'] = [b.strip()[:24] for b in v.split('|') if b.strip()][:5]
+        except:
+            screens = []
+        User.saveData('idea_screens', screens, user=uid)
+        if not screens:
+            msg = 'Preview not available. You can still send your idea.'
+elif a == 'idea_cancel':
+    User.saveData('idea_text', '', user=uid)
+elif a == 'idea_confirm':
+    idea = User.getData('idea_text', user=uid)
+    if idea:
+        iid = str(Bot.genId())
+        ideas.append({'id': iid, 'user_id': uid, 'idea': idea, 'slides': User.getData('idea_screens', user=uid) or [], 'status': 'pending'})
+        Bot.saveData('store_ideas', ideas)
+        User.saveData('idea_text', '', user=uid)
+        bot.sendMessage('New idea ' + iid + ' from ' + uid + ':\n' + idea, chat_id=int(ADMIN), reply_markup={'inline_keyboard': [[{'text': 'Open idea', 'callback_data': '/admin_idea ' + iid}]]})
+        msg = 'Your idea was sent to the admin.'
+elif a == 'search' and val:
+    found = []
+    live = [z for z in products if z.get('active') is True and z.get('prices', {}).get(cur) is not None][-30:]
+    try:
+        model = cfg.get('gemini_model') or 'gemini-3.5-flash-lite'
+        prompt = 'A shopper wants: ' + val[:400] + '\nBots for sale:\n' + '\n'.join([str(i + 1) + ') ' + (str(z.get('name')) + ' ' + str(z.get('description')) + ' ' + str(z.get('features')))[:300] for i, z in enumerate(live)]) + '\nReply with only the numbers of up to 5 bots that fit, best first, separated by commas. Reply 0 if none fit.'
+        r = HTTP.post('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', headers={'x-goog-api-key': cfg.get('gemini_key'), 'Content-Type': 'application/json'}, json={'contents': [{'parts': [{'text': prompt}]}]}).json()
+        for n in re.findall(r'[0-9]+', str(r['candidates'][0]['content']['parts'][0]['text'])):
+            if 0 < int(n) <= len(live):
+                found.append(str(live[int(n) - 1].get('id')))
+    except:
+        found = None
+        msg = 'Smart search is not available. Type to filter instead.'
 elif a == 'buy':
     amount = item.get('prices', {}).get(cur) if item and item.get('active') is True else None
     net = str(p.get('net') or '')
@@ -148,7 +201,43 @@ elif a == 'withdraw' and p.get('cur') in ['NGN', 'USD']:
         msg = 'Withdrawal submitted.'
 elif a.startswith('adm_') and uid == ADMIN:
     msg = 'Saved.'
-    if a == 'adm_add':
+    if a == 'adm_draft':
+        names = [str(n)[:80] for n in (p.get('names') or []) if 'admin' not in str(n).lower()][:80]
+        token = str(p.get('token') or '').strip()
+        if not names and token:
+            try:
+                names = [str(c.get('command')) + ' - ' + str(c.get('description')) for c in HTTP.get('https://api.telegram.org/bot' + token + '/getMyCommands').json().get('result') or []]
+            except:
+                names = []
+        typed = str(p.get('features') or '').strip()
+        name = str(p.get('name') or 'this bot')
+        if not names and not typed:
+            msg = 'Add an export file, a bot token or some features first.'
+        else:
+            listing = {'description': 'Telegram bot: ' + name, 'features': '\n'.join(['- ' + n for n in names[:30]]) or typed}
+            msg = 'Listing drafted. Review it, then tap List this bot.'
+            try:
+                model = cfg.get('gemini_model') or 'gemini-3.5-flash-lite'
+                prompt = 'Write a sales listing for a Telegram bot named ' + name + '. Use only what is given and do not invent features. No emojis, no markdown. Format:\nDESCRIPTION: two sentences on one line\nFEATURES:\n- one short feature per line, at most 10\nGiven: ' + (', '.join(names) or typed[:1500])
+                r = HTTP.post('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', headers={'x-goog-api-key': cfg.get('gemini_key'), 'Content-Type': 'application/json'}, json={'contents': [{'parts': [{'text': prompt}]}]}).json()
+                head, tail = ''.join([str(z.get('text', '')) for z in r['candidates'][0]['content']['parts']]).replace('*', '').split('FEATURES:', 1)
+                listing = {'description': head.replace('DESCRIPTION:', '').strip(), 'features': '\n'.join(['- ' + t.strip().lstrip('- ') for t in tail.split('\n') if t.strip()][:10])}
+            except:
+                msg = 'AI is not available, so a basic draft was made.'
+    elif a == 'adm_slot':
+        slot = str(p.get('slot') or '')
+        try:
+            n = int(p.get('n')) - 1
+            s = bot.getStickerSet(str(p.get('pack')).strip().rstrip('/').split('/')[-1]).stickers[n]
+            if n < 0 or not slot or not s.custom_emoji_id:
+                raise ValueError()
+            ids = Bot.getData('emoji_ids') or {}
+            ids[slot] = str(s.custom_emoji_id)
+            Bot.saveData('emoji_ids', ids)
+            msg = 'Emoji saved.'
+        except:
+            msg = 'Check the pack link and the emoji number.'
+    elif a == 'adm_add':
         try:
             ngn = float(p.get('ngn'))
             usd = float(p.get('usd'))
@@ -198,7 +287,15 @@ elif a.startswith('adm_') and uid == ADMIN:
         for x in ideas:
             if str(x.get('id')) == pid and x.get('status') != 'available':
                 try:
-                    bot.sendMessage('Your bot idea is now available in the store:\n' + str(x.get('idea'))[:300], chat_id=int(x['user_id']))
+                    link = None
+                    for z in products:
+                        if str(z.get('id')) == str(p.get('product')) and z.get('active') is True:
+                            link = z
+                    button = {'text': 'Buy Now', 'callback_data': '/confirm_buy ' + str(link.get('id'))} if link else {'text': 'Browse bots', 'callback_data': '/store_browse'}
+                    text = 'Your idea was successfully created!\n\n' + str(x.get('idea'))[:300] + '\n\nIt is now available for purchase.'
+                    if link:
+                        text += '\nBot: ' + str(link.get('name'))
+                    bot.sendMessage(text, chat_id=int(x['user_id']), reply_markup={'inline_keyboard': [[button]]})
                     x['status'] = 'available'
                     msg = 'User notified.'
                 except:
@@ -237,6 +334,14 @@ elif a.startswith('adm_') and uid == ADMIN:
         Bot.saveData('emoji_ids', ids)
 
 mine = [o for o in orders if o.get('user_id') == uid]
+def kind(o):
+    s = str(o.get('status'))
+    if s == 'delivered' or (s == 'awaiting_approval' and time.time() - float(o.get('sent_at') or 0) < 604800):
+        return 'ok'
+    if s in ['transfer_failed', 'transfer_failed_admin_review', 'awaiting_approval']:
+        return 'fail'
+    return 'pending' if s == 'pending' else 'sending'
+paid = [o for o in mine if o.get('status') != 'pending']
 bots = []
 for x in products:
     price = x.get('prices', {}).get(cur)
@@ -244,16 +349,18 @@ for x in products:
         bots.append({'id': str(x.get('id')), 'n': str(x.get('name')), 'p': price, 'd': str(x.get('description') or '')[:300], 'f': str(x.get('features') or '')[:600], 'demo': x.get('demo_url') or '', 'img': x.get('image') or ''})
 state = {'cur': cur, 'email': email, 'name': str(req.get('name') or ''), 'id': uid, 'bots': bots[-30:],
     'NGN': float(User.getData('store_referral_earned_NGN', user=uid) or 0), 'USD': float(User.getData('store_referral_earned_USD', user=uid) or 0),
-    'orders': [{'r': o.get('ref'), 'n': o.get('product'), 'a': o.get('amount'), 'c': o.get('currency'), 's': o.get('status')} for o in mine[-10:]],
-    'total': len(mine), 'done': len([o for o in mine if o.get('status') in ['delivered', 'awaiting_approval']]),
+    'orders': [{'r': o.get('ref'), 'n': o.get('product'), 'a': o.get('amount'), 'c': o.get('currency'), 's': o.get('status'), 'k': kind(o), 'e': o.get('email')} for o in mine[-10:]],
+    'total': len(mine), 'done': len([o for o in mine if kind(o) == 'ok']),
+    'draft': {'t': User.getData('idea_text', user=uid) or '', 's': User.getData('idea_screens', user=uid) or []},
+    'spent': {c: sum([float(o.get('amount')) for o in paid if o.get('currency') == c]) for c in ['NGN', 'USD']}, 'last': str(paid[-1].get('product')) if paid else '',
     'ref': 'https://t.me/' + bot.getMe().username + '?start=' + uid, 'support': str(cfg.get('support_contact') or ''), 'admin': uid == ADMIN}
 if uid == ADMIN:
     state['adm'] = {
         'products': [{'id': str(x.get('id')), 'n': x.get('name'), 'on': bool(x.get('active')), 'prices': x.get('prices')} for x in products[-30:]],
         'orders': [{'n': o.get('product'), 'a': o.get('amount'), 'c': o.get('currency'), 's': o.get('status'), 'e': o.get('email')} for o in orders[-15:]],
-        'ideas': [{'id': str(x.get('id')), 't': str(x.get('idea'))[:300], 's': x.get('status')} for x in ideas[-15:]],
+        'ideas': [{'id': str(x.get('id')), 't': str(x.get('idea'))[:300], 's': x.get('status'), 'u': x.get('user_id'), 'sl': x.get('slides') or []} for x in ideas[-15:]],
         'withdrawals': [w for w in withdrawals if w.get('status') == 'pending'][:15],
         'stats': {'Products': len(products), 'Orders': len(orders), 'Pending orders': len([o for o in orders if o.get('status') == 'pending']), 'Ideas': len(ideas)},
         'set': {'referral_percent': cfg.get('referral_percent', 10), 'minimum_NGN': cfg.get('minimum_NGN', 5000), 'minimum_USD': cfg.get('minimum_USD', 5), 'support_contact': cfg.get('support_contact', ''),
             'paystack_secret': bool(cfg.get('paystack_secret')), 'oxapay_key': bool(cfg.get('oxapay_key')), 'gemini_key': bool(cfg.get('gemini_key'))}}
-Api.setWebhookResult({'bs': {'state': state, 'msg': msg, 'pay': pay}})
+Api.setWebhookResult({'bs': {'state': state, 'msg': msg, 'pay': pay, 'found': found, 'listing': listing}})
