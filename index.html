@@ -142,11 +142,8 @@ function show(p){if(!S)return;if(p!==page)scrollTo(0,0);page=p;$('m').innerHTML=
     }
     if(polls++<150)watch=setTimeout(async()=>{await call('state',{},true)},6000);
   }
-  if(p==='claim')$('next').onclick=()=>{const v=$('who').value.trim();if(claim.b.t==='website'?!/^\S{2,50}$/.test(v):!/^\d{5,15}$/.test(v))return toast('Check what you entered.');claim.who=v;show('sure')};
+  if(p==='claim2')$('next').onclick=()=>{const v=$('who').value.trim();if(claim.b.t==='website'?!/^\S{2,50}$/.test(v):!/^\d{5,15}$/.test(v))return toast('Check what you entered.');claim.who=v;show('sure')};
   if(p==='store'&&cat){$('q').oninput=()=>{found=null;list()};$('ai').onclick=()=>{const v=$('q').value.trim();v?call('search',{v}):toast('Describe the bot first.')};list()}
-  if(p==='add'){const f=$('m').querySelector('form');[...f.elements].forEach(e=>{if(e.name){e.value=add[e.name]||'';e.oninput=()=>add[e.name]=e.value}});
-    $('file').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());names=arr(j.commands).map(c=>String(c.command)).filter(c=>c.startsWith('/')&&!/admin/i.test(c)).slice(0,80);$('count').textContent=names.length+' commands loaded'}catch{toast('That is not a bot export file.')}};
-    $('draft').onclick=()=>call('adm_draft',{name:add.name,token:add.token,features:add.features,names})}
   if(p==='api'){const i=$('m').querySelector('input[name=v]');const g=document.createElement('button');g.type='button';g.className='wide';g.textContent='Generate key and copy';i.after(g);g.onclick=()=>gen(i)}
   if(WIZ[p]){const w=WIZ[p],v=w.v(),s=w.steps[step];
     if(s){const [k,,,ok,type]=s,f=$('f');if(f)f.oninput=()=>v[k]=f.value.trim();
