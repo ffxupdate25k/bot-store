@@ -124,18 +124,35 @@ elif a == 'buy':
     amount = item.get('prices', {}).get(cur) if item and item.get('active') is True else None
     net = str(p.get('net') or '')
     oxa = cur == 'USD' and bool(cfg.get('oxapay_key'))
+    kind_of = item.get('type') if item else None
+    who = str(p.get('who') or '').strip()
+    block = ''
+    if kind_of in ['miniapp', 'website']:
+        busy = [o for o in orders if o.get('product_id') == pid and o.get('user_id') != uid and o.get('status') == 'pending' and time.time() - float(o.get('created') or 0) < (3900 if o.get('provider') == 'oxapay' else 2100)]
+        if item.get('sold'):
+            block = 'This product is sold out.'
+        elif busy:
+            block = 'Someone is paying for this now. Try again later.'
+        elif kind_of == 'miniapp' and not (who.isdigit() and 5 <= len(who) <= 15):
+            block = 'Enter a valid Telegram ID (numbers only).'
+        elif kind_of == 'website' and (len(who) < 2 or len(who) > 50 or ' ' in who):
+            block = 'Enter a valid username.'
     key = cfg.get('oxapay_key') if oxa else cfg.get('paystack_secret')
-    if amount is None:
+    if block:
+        msg = block
+    elif amount is None:
         msg = 'This bot is not available in ' + cur + '.'
     elif not email:
-        msg = 'Set your Telebot Creator email on the Me tab first.'
+        msg = 'Add your email on the profile tab first.'
     elif not key:
         msg = 'Payments are not set up yet. Contact support.'
     elif oxa and net not in ['TRC20', 'BEP20', 'TON', 'Polygon', 'ERC20']:
-        pay = {'networks': True, 'id': pid}
+        pay = {'networks': True, 'id': pid, 'who': who}
     else:
         ref = 'BOTSTORE-' + str(Bot.genId())
         order = {'ref': ref, 'user_id': uid, 'email': email, 'product_id': pid, 'product': item.get('name'), 'amount': amount, 'currency': cur, 'status': 'pending', 'created': str(time.time())}
+        if kind_of in ['miniapp', 'website']:
+            order['admin_to'] = who
         data = {}
         result = {}
         try:
@@ -188,7 +205,7 @@ elif a == 'verify' and order:
         if paid:
             Bot.saveData('verified_payment_' + order['ref'], True)
             Bot.runCommandAfter(1, '/deliver_order', options=order['ref'])
-            msg = 'Payment confirmed. Your bot is being sent.'
+            msg = 'Payment confirmed.'
         else:
             msg = 'Payment not confirmed yet. Do not pay again.'
 elif a == 'retry' and order:
@@ -350,7 +367,7 @@ elif a.startswith('adm_') and uid == ADMIN:
                 cfg[k] = float(val)
             except:
                 msg = 'Enter a number.'
-        else:
+        elif k != 'store_api_key':
             msg = 'Enter a value.'
         Bot.saveData('store_config', cfg)
     elif a == 'adm_emoji':
@@ -385,10 +402,10 @@ bots = []
 for x in products:
     price = x.get('prices', {}).get(cur)
     if x.get('active') is True and price is not None:
-        bots.append({'id': str(x.get('id')), 'n': str(x.get('name')), 'p': price, 'd': str(x.get('description') or '')[:300], 'f': str(x.get('features') or '')[:600], 'demo': x.get('demo_url') or '', 'img': x.get('image') or ''})
+        bots.append({'id': str(x.get('id')), 'n': str(x.get('name')), 'p': price, 'd': str(x.get('description') or '')[:300], 'f': str(x.get('features') or '')[:600], 'demo': x.get('demo_url') or '', 'img': x.get('image') or '', 't': x.get('type') or 'bot', 'link': x.get('link') or '', 'sold': bool(x.get('sold')), 'mine': x.get('sold_to') == uid})
 state = {'cur': cur, 'email': email, 'name': str(req.get('name') or ''), 'id': uid, 'bots': bots[-30:],
     'NGN': float(User.getData('store_referral_earned_NGN', user=uid) or 0), 'USD': float(User.getData('store_referral_earned_USD', user=uid) or 0),
-    'orders': [{'r': o.get('ref'), 'n': o.get('product'), 'a': o.get('amount'), 'c': o.get('currency'), 's': o.get('status'), 'k': kind(o), 'e': o.get('email')} for o in mine[-10:]],
+    'orders': [{'r': o.get('ref'), 'n': o.get('product'), 'a': o.get('amount'), 'c': o.get('currency'), 's': o.get('status'), 'k': kind(o), 'e': o.get('email'), 'to': o.get('admin_to') or '', 'link': next((z.get('link') for z in products if str(z.get('id')) == str(o.get('product_id')) and z.get('link')), '')} for o in mine[-10:]],
     'total': len(mine), 'done': len([o for o in mine if kind(o) == 'ok']),
     'draft': {'t': User.getData('idea_text', user=uid) or '', 's': User.getData('idea_screens', user=uid) or []},
     'spent': {c: sum([float(o.get('amount')) for o in paid if o.get('currency') == c]) for c in ['NGN', 'USD']}, 'last': str(paid[-1].get('product')) if paid else '',
