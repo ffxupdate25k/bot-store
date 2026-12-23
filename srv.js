@@ -46,19 +46,44 @@ function keycheck(req,res){
     }catch{send(res,502,{ok:false})}
   });
 }
+// Telegram photos only. The bot token never leaves this server.
+async function photo(id){
+  const f=await(await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/getFile?file_id=${encodeURIComponent(id)}`)).json();
+  if(!f.ok||!f.result.file_path.startsWith('photos/'))throw new Error('Not a photo');
+  return Buffer.from(await(await fetch(`https://api.telegram.org/file/bot${BOT_TOKEN}/${f.result.file_path}`)).arrayBuffer());
+}
+function img64(req,res){
+  let raw='';
+  req.on('data',c=>{raw+=c;if(raw.length>5000)req.destroy()});
+  req.on('end',async()=>{
+    try{
+      const b=JSON.parse(raw);
+      if(!API_SECRET||b.secret!==API_SECRET)return send(res,401,{error:'No'});
+      send(res,200,{images:await Promise.all(b.ids.slice(0,6).map(async i=>(await photo(i)).toString('base64')))});
+    }catch{send(res,400,{images:[]})}
+  });
+}
 http.createServer((req,res)=>{
   const path=req.url.split('?')[0];
   if(req.method==='GET'&&(path==='/'||path==='/index.html'))return send(res,200,fs.readFileSync(__dirname+'/index.html'),'text/html; charset=utf-8');
   if(req.method==='POST'&&path==='/access/create')return access(req,res);
+  if(req.method==='POST'&&path==='/img64')return img64(req,res);
+  if(req.method==='GET'&&path==='/img')return photo(new URL(req.url,'http://x').searchParams.get('f')||'').then(b=>send(res,200,b,'image/jpeg'),()=>send(res,404,{error:'Not found'}));
   if(req.method==='POST'&&path==='/key/check')return keycheck(req,res);
   if(req.method!=='POST'||path!=='/api')return send(res,404,{error:'Not found'});
   let raw='';
-  req.on('data',c=>{raw+=c;if(raw.length>20000)req.destroy()});
+  req.on('data',c=>{raw+=c;if(raw.length>600000)req.destroy()});
   req.on('end',async()=>{
     try{
       if(!BOT_TOKEN||!TBC_WEBHOOK_URL||!API_SECRET)return send(res,500,{error:'Server is missing BOT_TOKEN, TBC_WEBHOOK_URL or API_SECRET.'});
       const {initData,a,p}=JSON.parse(raw),u=user(initData||'');
       if(!u)return send(res,401,{error:'Close the app and open it again from the bot.'});
+      if(a==='upload'){
+        if(String(u.id)!=='7995243814')return send(res,403,{error:'Admin only.'});
+        const fd=new FormData();fd.append('chat_id',u.id);fd.append('photo',new Blob([Buffer.from(p.data,'base64')],{type:'image/jpeg'}),'s.jpg');
+        const t=await(await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendPhoto`,{method:'POST',body:fd})).json();
+        return t.ok?send(res,200,{id:t.result.photo.pop().file_id}):send(res,502,{error:'Upload failed.'});
+      }
       const r=await fetch(TBC_WEBHOOK_URL,{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(90000),
         body:JSON.stringify({secret:API_SECRET,uid:String(u.id),name:u.first_name||'',a,p:p||{}})});
       const text=await r.text(),out=find(text);
