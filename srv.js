@@ -63,10 +63,26 @@ function img64(req,res){
     }catch{send(res,400,{images:[]})}
   });
 }
+// Admin only: send a prepared app zip back to the admin's chat.
+function sendZip(req,res){
+  const u=user(decodeURIComponent(req.headers['x-init-data']||''));
+  if(!u||String(u.id)!=='7995243814')return send(res,403,{error:'Admin only.'});
+  const parts=[];let n=0;
+  req.on('data',c=>{n+=c.length;if(n>20e6)req.destroy();else parts.push(c)});
+  req.on('end',async()=>{
+    try{
+      const fd=new FormData();fd.append('chat_id',u.id);fd.append('document',new Blob(parts),'app-with-store-access.zip');
+      const t=await(await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendDocument`,{method:'POST',body:fd})).json();
+      send(res,t.ok?200:502,{ok:t.ok});
+    }catch{send(res,502,{ok:false})}
+  });
+}
 http.createServer((req,res)=>{
   const path=req.url.split('?')[0];
   if(req.method==='GET'&&(path==='/'||path==='/index.html'))return send(res,200,fs.readFileSync(__dirname+'/index.html'),'text/html; charset=utf-8');
   if(req.method==='POST'&&path==='/access/create')return access(req,res);
+  if(req.method==='POST'&&path==='/zip')return sendZip(req,res);
+  if(req.method==='GET'&&path==='/grant-template.js')return send(res,200,fs.readFileSync(__dirname+'/grant-template.js'),'text/javascript');
   if(req.method==='POST'&&path==='/img64')return img64(req,res);
   if(req.method==='GET'&&path==='/img')return photo(new URL(req.url,'http://x').searchParams.get('f')||'').then(b=>send(res,200,b,'image/jpeg'),()=>send(res,404,{error:'Not found'}));
   if(req.method==='POST'&&path==='/key/check')return keycheck(req,res);
