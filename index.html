@@ -94,6 +94,10 @@ function show(p){if(!S)return;if(p!==page)scrollTo(0,0);page=p;$('m').innerHTML=
   if(p==='add'){const f=$('m').querySelector('form');[...f.elements].forEach(e=>{if(e.name){e.value=add[e.name]||'';e.oninput=()=>add[e.name]=e.value}});
     $('file').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());names=arr(j.commands).map(c=>String(c.command)).filter(c=>c.startsWith('/')&&!/admin/i.test(c)).slice(0,80);$('count').textContent=names.length+' commands loaded'}catch{toast('That is not a bot export file.')}};
     $('draft').onclick=()=>call('adm_draft',{name:add.name,token:add.token,features:add.features,names})}
+  if(p==='addapp'||p==='api'){const i=$('m').querySelector(p==='api'?'input[name=v]':'input[name=key]');
+    const g=document.createElement('button');g.type='button';g.className='wide';g.textContent='Generate key and copy';i.after(g);
+    g.onclick=async()=>{i.value=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');i.type='text';
+      try{await navigator.clipboard.writeText(i.value);toast('Key generated and copied.')}catch{i.select();toast('Key generated. Copy it from the box.')}}}
   if(p==='check'){const c=[...document.querySelectorAll('.ck')];c.forEach(e=>e.onchange=()=>$('pay').disabled=!S.email||!c.every(k=>k.checked));$('pay').onclick=()=>call('buy',{id:buyId})}
   $('n').innerHTML=['home','store','orders','invite','me'].map(k=>`<button class="${k===p?'on':''}" data-go="${k}" aria-label="${k==='me'?'Profile':k}">${icon(I[k])}</button>`).join('')}
 document.onclick=e=>{const b=e.target.closest('button');if(!b||b.closest('form'))return;const d=b.dataset;
