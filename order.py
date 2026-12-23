@@ -14,6 +14,9 @@ if s == 'delivered' or live:
 elif s == 'pending':
     state = 'Awaiting payment'
     kb.append([{'text': 'Check payment', 'callback_data': '/verify_payment ' + ref}])
+elif s == 'awaiting_id':
+    state = 'Paid. Send your Telegram ID.'
+    kb.append([{'text': 'Send my ID', 'callback_data': '/access ' + ref}])
 elif s == 'delivering':
     state = 'Sending'
 else:

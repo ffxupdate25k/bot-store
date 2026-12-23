@@ -17,9 +17,27 @@ function find(v){
   for(const x of Object.values(v)){const r=find(x);if(r)return r}
 }
 const send=(res,code,body,type='application/json')=>{res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store'});res.end(type==='application/json'?JSON.stringify(body):body)};
+// Permanent endpoint: POST /access/create  {"app":"xmas1","user":"123456789","order":"TEST-1"}
+// The API key and the apps are managed in the store's admin panel, so the bot checks and forwards the call.
+function access(req,res){
+  let raw='';
+  req.on('data',c=>{raw+=c;if(raw.length>2000)req.destroy()});
+  req.on('end',async()=>{
+    let b;
+    try{b=JSON.parse(raw);if(!b||typeof b!=='object')throw 0}catch{return send(res,400,{ok:false,error:'Invalid request.'})}
+    try{
+      const r=await fetch(TBC_WEBHOOK_URL,{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(90000),
+        body:JSON.stringify({secret:API_SECRET,uid:'0',a:'access',p:{key:String(req.headers['x-api-key']||''),app:b.app,user:b.user,order:b.order}})});
+      const out=find(await r.text());
+      if(!out)return send(res,502,{ok:false,error:'The bot did not answer.'});
+      send(res,out.ok?200:400,out);
+    }catch(e){console.log('access:',e.message);send(res,502,{ok:false,error:'Could not reach the bot.'})}
+  });
+}
 http.createServer((req,res)=>{
   const path=req.url.split('?')[0];
   if(req.method==='GET'&&(path==='/'||path==='/index.html'))return send(res,200,fs.readFileSync(__dirname+'/index.html'),'text/html; charset=utf-8');
+  if(req.method==='POST'&&path==='/access/create')return access(req,res);
   if(req.method!=='POST'||path!=='/api')return send(res,404,{error:'Not found'});
   let raw='';
   req.on('data',c=>{raw+=c;if(raw.length>20000)req.destroy()});

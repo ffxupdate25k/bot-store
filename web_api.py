@@ -8,6 +8,25 @@ saved = Bot.getData('web_secret')
 if not saved or req.get('secret') != saved:
     Api.setWebhookResult({'bs': {'error': 'Secret mismatch. Run /web_link again and update Render.'}})
     raise ReturnCommand
+# External call: POST /access/create on the store server
+if req.get('a') == 'access':
+    q = req.get('p') or {}
+    saved_key = str((Bot.getData('store_config') or {}).get('store_api_key') or '')
+    target = None
+    for x in Bot.getData('store_products') or []:
+        if x.get('grant_url') and str(q.get('app')) in [str(x.get('id')), str(x.get('code'))]:
+            target = x
+    if len(saved_key) < 24 or str(q.get('key')) != saved_key:
+        out = {'ok': False, 'error': 'Wrong API key.'}
+    elif not target:
+        out = {'ok': False, 'error': 'Unknown app.'}
+    else:
+        try:
+            out = HTTP.post(target['grant_url'], headers={'x-store-key': target['grant_key'], 'Content-Type': 'application/json'}, json={'user': str(q.get('user')), 'order': str(q.get('order'))}).json()
+        except:
+            out = {'ok': False, 'error': 'The app did not respond. Try again.'}
+    Api.setWebhookResult({'bs': out})
+    raise ReturnCommand
 uid = str(req.get('uid'))
 a = str(req.get('a'))
 p = req.get('p') or {}
@@ -237,6 +256,22 @@ elif a.startswith('adm_') and uid == ADMIN:
             msg = 'Emoji saved.'
         except:
             msg = 'Check the pack link and the emoji number.'
+    elif a == 'adm_addapp':
+        f = {k: str(p.get(k) or '').strip() for k in ['name', 'code', 'type', 'link', 'url', 'key', 'ngn', 'usd', 'description']}
+        try:
+            ngn, usd = float(f['ngn']), float(f['usd'])
+        except ValueError:
+            ngn, usd = 0, 0
+        if not f['name'] or not f['code'] or f['type'] not in ['miniapp', 'website'] or ngn <= 0 or usd <= 0:
+            msg = 'Fill in the name, a short code, the type and both prices.'
+        elif not f['link'].startswith('https://') or not f['url'].startswith('https://') or len(f['key']) < 24:
+            msg = 'Links must start with https:// and the grant key needs 24 characters or more.'
+        elif any(str(x.get('code')) == f['code'] for x in products):
+            msg = 'That code is already used.'
+        else:
+            products.append({'id': str(Bot.genId()), 'code': f['code'], 'type': f['type'], 'name': f['name'][:60], 'prices': {'NGN': ngn, 'USD': usd}, 'link': f['link'], 'grant_url': f['url'].rstrip('/') + '/api/grant-admin', 'grant_key': f['key'], 'description': f['description'] or 'Comes with your own admin panel.', 'features': 'You become the admin after payment.', 'active': True})
+            Bot.saveData('store_products', products)
+            msg = 'App listed for sale.'
     elif a == 'adm_add':
         try:
             ngn = float(p.get('ngn'))
@@ -306,7 +341,9 @@ elif a.startswith('adm_') and uid == ADMIN:
         msg = 'Broadcast submitted.'
     elif a == 'adm_set':
         k = str(p.get('k'))
-        if k in ['paystack_secret', 'oxapay_key', 'gemini_key', 'support_contact'] and val:
+        if k == 'store_api_key' and len(val) < 24:
+            msg = 'Use 24 characters or more.'
+        if (k == 'store_api_key' and len(val) >= 24) or k in ['paystack_secret', 'oxapay_key', 'gemini_key', 'support_contact'] and val:
             cfg[k] = val
         elif k in ['referral_percent', 'minimum_NGN', 'minimum_USD']:
             try:
@@ -340,6 +377,8 @@ def kind(o):
         return 'ok'
     if s in ['transfer_failed', 'transfer_failed_admin_review', 'awaiting_approval']:
         return 'fail'
+    if s == 'awaiting_id':
+        return 'id'
     return 'pending' if s == 'pending' else 'sending'
 paid = [o for o in mine if o.get('status') != 'pending']
 bots = []
@@ -356,11 +395,11 @@ state = {'cur': cur, 'email': email, 'name': str(req.get('name') or ''), 'id': u
     'ref': 'https://t.me/' + bot.getMe().username + '?start=' + uid, 'support': str(cfg.get('support_contact') or ''), 'admin': uid == ADMIN}
 if uid == ADMIN:
     state['adm'] = {
-        'products': [{'id': str(x.get('id')), 'n': x.get('name'), 'on': bool(x.get('active')), 'prices': x.get('prices')} for x in products[-30:]],
+        'products': [{'id': str(x.get('id')), 'n': str(x.get('name')) + (' (code: ' + str(x.get('code')) + ')' if x.get('code') else ''), 'on': bool(x.get('active')), 'prices': x.get('prices')} for x in products[-30:]],
         'orders': [{'n': o.get('product'), 'a': o.get('amount'), 'c': o.get('currency'), 's': o.get('status'), 'e': o.get('email')} for o in orders[-15:]],
         'ideas': [{'id': str(x.get('id')), 't': str(x.get('idea'))[:300], 's': x.get('status'), 'u': x.get('user_id'), 'sl': x.get('slides') or []} for x in ideas[-15:]],
         'withdrawals': [w for w in withdrawals if w.get('status') == 'pending'][:15],
         'stats': {'Products': len(products), 'Orders': len(orders), 'Pending orders': len([o for o in orders if o.get('status') == 'pending']), 'Ideas': len(ideas)},
         'set': {'referral_percent': cfg.get('referral_percent', 10), 'minimum_NGN': cfg.get('minimum_NGN', 5000), 'minimum_USD': cfg.get('minimum_USD', 5), 'support_contact': cfg.get('support_contact', ''),
-            'paystack_secret': bool(cfg.get('paystack_secret')), 'oxapay_key': bool(cfg.get('oxapay_key')), 'gemini_key': bool(cfg.get('gemini_key'))}}
+            'paystack_secret': bool(cfg.get('paystack_secret')), 'oxapay_key': bool(cfg.get('oxapay_key')), 'gemini_key': bool(cfg.get('gemini_key')), 'store_api_key': bool(cfg.get('store_api_key'))}}
 Api.setWebhookResult({'bs': {'state': state, 'msg': msg, 'pay': pay, 'found': found, 'listing': listing}})
