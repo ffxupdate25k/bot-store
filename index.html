@@ -24,7 +24,42 @@ select{width:100%;font:inherit;color:#fff;background:#17171c;border:1px solid #f
 </style></head><body><div id="load" role="status"><i></i><b>Bot Store</b></div><div id="t"></div><main id="m"><div class="card">Loading your store…</div></main><nav id="n"></nav>
 <script>
 const tg=window.Telegram.WebApp;tg.ready();tg.expand();
-let S,page='home',pay={rows:[],note:''},busy=false,timer,found=null,buyId='';const slide={};let cat='',claim={},watch,polls=0,done='';let add={},names=[];
+let S,page='home',pay={rows:[],note:''},busy=false,timer,found=null,buyId='';const slide={};
+const isApp=b=>b.t==='miniapp'||b.t==='website';
+function openUrl(u){u=String(u||'').trim();if(u.startsWith('@'))u='https://t.me/'+u.slice(1);if(!/^https?:\/\//i.test(u))u='https://'+u;
+  try{const l=new URL(u);if(!l.hostname.includes('.'))throw 0;if(/^(t|telegram)\.me$/i.test(l.hostname))tg.openTelegramLink('https://t.me'+l.pathname+l.search);else tg.openLink(l.href)}catch{toast('This link is not working. Contact support.')}}
+let step=0,app={type:'miniapp'};
+const link=v=>/^https:\/\/[^\s\/]+\.[^\s]+$/.test(v), price=v=>Number(v)>0, need=v=>!!v;
+const WIZ={
+add:{title:'Add a bot',act:'adm_add',v:()=>add,steps:[
+ ['name','Bot name','The name buyers will see.',need],
+ ['bot_id','Telebot Creator bot ID','Find it on your bot’s page in Telebot Creator.',need],
+ ['token','Bot token','Optional. Get it from BotFather. Leave empty to skip.'],
+ ['ai','Write the listing for me','Optional. Choose the export file, or just use the token. You can also skip and type it yourself.'],
+ ['description','Description','Say what the bot does.',0,'area'],
+ ['features','Features','One per line.',0,'area'],
+ ['image','Image link','Optional. Must start with https://',v=>!v||link(v)],
+ ['demo','Demo link','Optional. For example https://t.me/yourbot',v=>!v||link(v)],
+ ['ngn','Price in NGN','Numbers only.',price,'num'],
+ ['usd','Price in USD','Numbers only.',price,'num']]},
+addapp:{title:'Sell an app or website',act:'adm_addapp',v:()=>app,steps:[
+ ['type','What are you selling?','Choose one.',need,'type'],
+ ['name','Name','The name buyers will see.',need],
+ ['code','Short code','Your own nickname for this copy, e.g. xmas1. Each must be different.',v=>/^\w{2,20}$/.test(v)],
+ ['link','Link the buyer opens','The website, or the Mini App’s bot, e.g. https://t.me/yourbot',link],
+ ['url','Server address','Where the app is hosted, e.g. https://yourapp.onrender.com',link],
+ ['key','GRANT_KEY','Generate it here, then paste it in that app’s Render settings.',v=>v&&v.length>=24,'key'],
+ ['description','Description','Say what it does.',need,'area'],
+ ['ngn','Price in NGN','Numbers only.',price,'num'],
+ ['usd','Price in USD','Numbers only.',price,'num']]}};
+const wizard=id=>{const w=WIZ[id],v=w.v(),n=w.steps.length,back_=`<button data-step="-1" class="wide">‹ Back</button>`;
+  if(step>=n)return `<div class="dim">Last step</div><h1>Check and confirm</h1>${w.steps.filter(s=>s[0]!=='ai').map(([k,t])=>`<div class="card"><div class="dim">${t}</div>${x(k==='key'||k==='token'?(v[k]?'added':'none'):v[k]||'none')}</div>`).join('')}<button class="w wide" data-send="${id}">List for sale</button>${back_}`;
+  const [k,t,help,,type]=w.steps[step];
+  const field=k==='ai'?`<input type="file" id="file" accept=".json"><div class="dim" id="count">${names.length} commands loaded</div><div class="row"></div><button id="draft" class="wide">Write with AI</button>`
+   :type==='type'?[['miniapp','Mini App'],['website','Website']].map(([o,l])=>`<button class="wide ${v[k]===o?'w':''}" data-type="${o}">${l}</button>`).join('')
+   :type==='area'?`<textarea id="f" rows="6">${x(v[k]||'')}</textarea>`
+   :`<input id="f" ${type==='num'?'inputmode="decimal"':''} value="${x(v[k]||'')}">${type==='key'?'<button id="gen" class="wide">Generate key and copy</button>':''}`;
+  return `<div class="dim">${w.title} · Step ${step+1} of ${n}</div><h1>${t}</h1><div class="dim">${help}</div><div class="row"></div>${field}<button id="nx" class="w wide">Next</button>${step?back_:''}`};let cat='',claim={},watch,polls=0,done='';let add={},names=[];
 const $=i=>document.getElementById(i);
 const x=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const num=v=>{const n=Number(v);return Number.isFinite(n)?n:0};
@@ -36,7 +71,7 @@ const form=(a,fields,label,p={})=>`<form data-a="${a}" data-p="${x(JSON.stringif
 const none=t=>`<div class="card">${t}</div>`;
 function toast(t){clearTimeout(timer);$('t').textContent=t;$('t').style.display='block';timer=setTimeout(()=>$('t').style.display='none',5000)}
 async function call(a,p={},quiet){
-  if(busy)return;busy=true;if(!quiet)$('load').style.display='flex';
+  if(busy){if(busy==='quiet'&&!quiet){$('load').style.display='flex';setTimeout(()=>call(a,p),500)}return}busy=quiet?'quiet':true;if(!quiet)$('load').style.display='flex';
   try{
     const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData,a,p})});
     const t=await r.text();let d;try{d=JSON.parse(t)}catch{throw Error('Server sent no data (HTTP '+r.status+'). Check the Render setup.')}if(d.error)throw Error(d.error);
@@ -47,9 +82,10 @@ async function call(a,p={},quiet){
     $('t').style.display='none';if(d.msg)toast(d.msg);
     if(d.pay){pay=d.pay&&typeof d.pay==='object'?d.pay:{rows:[],note:''};pay.rows=arr(pay.rows);page='pay';polls=0;done=''}
     if(d.found)found=d.found;
-    if(d.listing)Object.assign(add,d.listing);if(d.msg==='Bot listed and active.'){add={};names=[]}
+    if(d.listing)Object.assign(add,d.listing);if(d.msg==='Bot listed and active.'){add={};names=[];step=0;page='admin'}
+    if(d.msg==='App listed for sale.'){app={type:'miniapp'};step=0;page='admin'}
     show(page);
-  }catch(e){toast(e.message);if(!S)$('m').innerHTML=none(x(e.message)+'\n\n'+btn('Try again','state'))}
+  }catch(e){toast(e.message);if(quiet&&S)setTimeout(()=>show(page),6000);if(!S)$('m').innerHTML=none(x(e.message)+'\n\n'+btn('Try again','state'))}
   busy=false;$('load').style.display='none';
 }
 const LABEL={ok:'Successful',fail:'Failed',pending:'Awaiting payment',sending:'Sending',id:'Send your ID in the bot'};
@@ -63,8 +99,9 @@ const setting=(k,label)=>`<div class="card">${label}<div class="dim">Current: ${
 const SLOTS=[['⬅️', 'Back'], ['🛒', 'Buy'], ['💡', 'Request'], ['💱', 'Currency'], ['👤', 'Profile'], ['📋', 'Orders'], ['🤝', 'Referral'], ['ℹ️', 'Help'], ['📱', 'App'], ['💳', 'Payment'], ['🆘', 'Support'], ['✉️', 'Email'], ['▶️', 'Next'], ['◀️', 'Prev'], ['✖️', 'Cancel'], ['✅', 'Success'], ['⚠️', 'Warning'], ['🔁', 'Retry'], ['🔄', 'Check'], ['🌐', 'Website'], ['➕', 'Add'], ['📦', 'Products'], ['⚙️', 'Settings'], ['🧾', 'Orders log'], ['💸', 'Withdraw'], ['📊', 'Stats'], ['📢', 'Broadcast'], ['🔑', 'Key'], ['⏸', 'Pause'], ['✏️', 'Edit'], ['🗑', 'Delete'], ['🏦', 'Bank'], ['🤖', 'Bot'], ['🎉', 'Delivered']];
 const P={
 home:()=>`<div class="dim">Welcome back,</div><h1>${x(S.name)}</h1><div class="card hero"><div class="dim">Referral earnings</div><div class="big">${money(S[S.cur],S.cur)}</div><div class="row">${go('Buy bot','store','w')}${go('Invite','invite')}</div></div><div class="grid"><div class="card">Orders<div class="big">${num(S.total)}</div></div><div class="card">Completed<div class="big">${num(S.done)}</div></div></div>${go('Request a custom bot','idea','wide')}<h2>Recent orders</h2>${orders(3)}`,
-claim:()=>{const b=claim.b,w=b.t==='website';return `<h1>${x(b.n)}</h1><div class="card">1. Open the ${w?'website and register':'Mini App bot and start it'}.<div class="row"></div><button class="w wide" data-url="${x(b.link)}">${w?'Open website':'Open Mini App'}</button></div><div class="card">2. Enter your ${w?'website username':'Telegram ID'}.<div class="row"></div><input id="who" placeholder="${w?'Username':'Telegram ID'}" value="${x(claim.who||'')}">${w?'':`<div class="dim">Your ID in this Telegram account is ${x(S.id)}</div>`}<div class="row"></div><button id="next" class="w wide">Continue</button></div>`},
-sure:()=>`<h1>Are you sure?</h1><div class="card">Is <b>${x(claim.who)}</b> a registered user, and do you want to transfer admin of ${x(claim.b.n)} to it?</div>${btn('Yes, proceed to payment','buy',{id:claim.b.id,who:claim.who},'w wide')}${go('No, change it','claim','wide')}`,
+claim:()=>{const w=claim.b.t==='website';return `<div class="dim">Step 1 of 3</div><h1>${w?'Register on the website':'Open the Mini App'}</h1><div class="card">${x(claim.b.n)}: ${w?'create your account':'press Start and open the app'}, then come back here.<div class="row"></div><button class="w wide" data-url="${x(claim.b.link)}">${w?'Open website':'Open Mini App'}</button></div>${go('I have done it','claim2','wide')}${go('‹ Back','store','wide')}`},
+claim2:()=>{const w=claim.b.t==='website';return `<div class="dim">Step 2 of 3</div><h1>Your ${w?'username':'Telegram ID'}</h1><div class="dim">${w?'The username you registered with.':'Numbers only. This account’s ID is '+x(S.id)}</div><div class="row"></div><input id="who" value="${x(claim.who||'')}"><button id="next" class="w wide">Next</button>${go('‹ Back','claim','wide')}`},
+sure:()=>`<h1>Are you sure?</h1><div class="card">Is <b>${x(claim.who)}</b> a registered user, and do you want to transfer admin of ${x(claim.b.n)} to it?</div>${btn('Yes, proceed to payment','buy',{id:claim.b.id,who:claim.who},'w wide')}${go('No, change it','claim2','wide')}`,
 done:()=>`<div class="mid"><div class="tick">✓</div><h1>Payment successful</h1></div>`,
 processing:()=>`<div class="mid"><div class="spin"></div><h1>Processing transaction</h1><div class="dim">Please wait…</div></div>`,
 result:()=>{const o=S.orders.find(o=>o.r===pay.ref)||{},good=o.k==='ok';return `<div class="mid"><div class="tick ${good?'':'bad'}">${good?'✓':'!'}</div><h1>${good?'Done':'Not completed yet'}</h1></div><div class="card">${o.to?(good?`<b>${x(o.to)}</b> is now an admin on ${x(o.link)}<div class="row"><span class="badge fail">Sold out: bought by you</span></div>`:`${x(o.to)} is not an admin yet. Open the store bot and tap “Send my details” to retry. Do not pay again.`):good?'Your bot was sent. If asked, approve it on your Transfers page at telebotcreator.com.':'The transfer failed. Open your orders to retry. Do not pay again.'}</div>${o.to&&good?`<button class="w wide" data-url="${x(o.link)}">Open it</button>`:''}${go('My orders','orders','wide')}`},
@@ -74,14 +111,14 @@ invite:()=>`<h1>Invite and earn</h1><div class="card">${x(S.ref||'Referral link 
 withdrawNGN:()=>`<h1>Withdraw NGN</h1>${form('withdraw',[['v','Bank, account number, account name',1]],'Request withdrawal',{cur:'NGN'})}`,
 withdrawUSD:()=>`<h1>Withdraw USD</h1>${form('withdraw',[['v','Wallet address and network',1]],'Request withdrawal',{cur:'USD'})}`,
 idea:()=>{const d=S.draft||{};if(!d.t)return `<h1>Request a bot</h1>${form('idea',[['v','Describe the bot you want',1]],'Show me a preview')}`;return `<h1>Should your bot look like this?</h1>${arr(d.s).length?phone(d.s,'draft')+form('idea_change',[['v','What should change?',1]],'Make changes'):none(x(d.t))}${btn('Confirm and send to admin','idea_confirm',{},'w wide')}${btn('Cancel','idea_cancel',{},'wide')}`},
-check:()=>`<h1>Before you pay</h1><div class="dim">Do all three first, or the transfer will fail.</div><div class="row"></div>${[`My Telebot Creator email is correct: ${x(S.email||'not set, add it on the profile tab')}`,'I turned on accepting bot transfers in my Telebot Creator account','I have no other bot waiting for my approval'].map(t=>`<label class="card"><input type="checkbox" class="ck"><span>${t}</span></label>`).join('')}<button data-url="https://telebotcreator.com/login" class="wide">Open Telebot Creator</button><button id="pay" class="w wide" disabled>Continue to payment</button>`,
+check:()=>{const q=[['Is this your email?',x(S.email||'No email yet. Add it on the profile tab.')],['Turn on bot transfers','In your Telebot Creator account, turn on accepting bot transfers.'],['No pending approval','Make sure no other bot is waiting for your approval.']][step]||[];return `<div class="dim">Step ${step+1} of 3</div><h1>${q[0]}</h1><div class="card">${q[1]}</div><button data-url="https://telebotcreator.com/login" class="wide">Open Telebot Creator</button><button id="yes" class="w wide" ${S.email?'':'disabled'}>Yes, ${step<2?'next':'continue to payment'}</button>${step?'<button data-step="-1" class="wide">‹ Back</button>':go('‹ Back','store','wide')}`},
 me:()=>`<h1>${x(S.name)}</h1><div class="dim">ID ${x(S.id)}</div><div class="card">Spent ${money(S.spent?.NGN,'NGN')} and ${money(S.spent?.USD,'USD')}<br><span class="dim">Last bot: ${x(S.last||'none yet')}</span></div><h2>Telebot Creator email</h2><div class="dim">${x(S.email||'Not set')}</div><div class="row"></div>${form('email',[['v','you@example.com']],'Save email')}<h2>Currency</h2><div class="grid">${['NGN','USD'].map(c=>btn(c,'currency',{v:c},S.cur===c?'w':'')).join('')}</div><h2>Help</h2>${go('Payment help','help','wide')}<button class="wide" data-support>Contact support</button>${S.admin?go('Admin panel','admin','wide'):''}`,
 help:()=>`<h1>Payment help</h1>${none('1. Save your Telebot Creator email.\n2. Tap Buy now on a bot.\n3. Pay the exact amount shown.\n4. Tap Check payment.\n\nDo not pay twice.')}`,
 pay:()=>pay.networks?`<h1>Choose USDT network</h1>${['TRC20','BEP20','TON','Polygon','ERC20'].map(net=>btn(net,'buy',{id:pay.id,net,who:pay.who},'wide')).join('')}`:`<h1>Complete payment</h1>${pay.rows.map(([k,v])=>`<div class="card"><div class="dim">${x(k)}</div><b>${x(v)}</b><div class="row"><button data-copy="${x(v)}">Copy</button></div></div>`).join('')}<div class="dim">${x(pay.note)}</div><div class="row"></div>${pay.url?`<button class="w wide" data-url="${x(pay.url)}">Pay by card</button>`:''}${btn('Check payment','verify',{ref:pay.ref},'w wide')}${go('View orders','orders','wide')}`,
-admin:()=>{const a=S.adm,s=a.stats;return `<h1>Control center</h1><div class="grid">${Object.entries(s).map(([k,v])=>`<div class="card hero">${x(k)}<div class="big">${num(v)}</div></div>`).join('')}</div>${[['Store',[['add','Add bot','M12 5v14M5 12h14'],['addapp','Sell app or site','M4 5h16v14H4zM4 9h16'],['products','Products',I.store],['aorders','Orders',I.orders],['ideas',`Ideas (${a.ideas.filter(i=>i.s!=='available').length} new)`,'M9 18h6M10 21h4M12 3a6 6 0 00-3 11v2h6v-2a6 6 0 00-3-11']]],['Money and messages',[['withdrawals',`Withdrawals (${a.withdrawals.length})`,'M3 7h18v12H3zM3 11h18'],['broadcast','Broadcast','M4 10v4h4l9 5V5l-9 5z']]],['Setup',[['api','API key','M14 10a4 4 0 11-2-3.5M12 10h9v4'],['settings','Settings','M4 7h16M4 17h16M9 4v6M15 14v6'],['payments','Payments','M3 6h18v12H3zM3 10h18'],['usdt','USDT','M5 5h14M12 5v15'],['ai','AI','M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z'],['emojis','Emojis','M12 21a9 9 0 100-18 9 9 0 000 18zM8 14c2 3 6 3 8 0M9 9h.01M15 9h.01']]]].map(([h,l])=>`<h2>${h}</h2><div class="grid">${l.map(([k,t,d])=>`<button class="tile" data-go="${k}">${icon(d)}${t}</button>`).join('')}</div>`).join('')}`},
-addapp:()=>back()+`<h1>Sell an app or website</h1><form data-a="adm_addapp" data-p="{}"><input name="name" placeholder="Name"><input name="code" placeholder="Short code, e.g. xmas1"><select name="type"><option value="miniapp">Mini App</option><option value="website">Website</option></select><input name="link" placeholder="Link the buyer opens (bot or website)"><input name="url" placeholder="Server address, https://app.onrender.com"><input name="key" type="password" placeholder="GRANT_KEY from that app's Render"><input name="ngn" inputmode="decimal" placeholder="Price in NGN"><input name="usd" inputmode="decimal" placeholder="Price in USD"><textarea name="description" placeholder="Description"></textarea><button class="w wide">List for sale</button></form>`,
+admin:()=>{const a=S.adm,s=a.stats;return `${S.v>=9?'':'<div class="card"><b>Your /web_api is old.</b><br>Replace it in Telebot Creator, or apps and settings will not work properly.</div>'}<h1>Control center</h1><div class="grid">${Object.entries(s).map(([k,v])=>`<div class="card hero">${x(k)}<div class="big">${num(v)}</div></div>`).join('')}</div>${[['Store',[['add','Add bot','M12 5v14M5 12h14'],['addapp','Sell app or site','M4 5h16v14H4zM4 9h16'],['products','Products',I.store],['aorders','Orders',I.orders],['ideas',`Ideas (${a.ideas.filter(i=>i.s!=='available').length} new)`,'M9 18h6M10 21h4M12 3a6 6 0 00-3 11v2h6v-2a6 6 0 00-3-11']]],['Money and messages',[['withdrawals',`Withdrawals (${a.withdrawals.length})`,'M3 7h18v12H3zM3 11h18'],['broadcast','Broadcast','M4 10v4h4l9 5V5l-9 5z']]],['Setup',[['api','API key','M14 10a4 4 0 11-2-3.5M12 10h9v4'],['settings','Settings','M4 7h16M4 17h16M9 4v6M15 14v6'],['payments','Payments','M3 6h18v12H3zM3 10h18'],['usdt','USDT','M5 5h14M12 5v15'],['ai','AI','M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z'],['emojis','Emojis','M12 21a9 9 0 100-18 9 9 0 000 18zM8 14c2 3 6 3 8 0M9 9h.01M15 9h.01']]]].map(([h,l])=>`<h2>${h}</h2><div class="grid">${l.map(([k,t,d])=>`<button class="tile" data-go="${k}">${icon(d)}${t}</button>`).join('')}</div>`).join('')}`},
+addapp:()=>back()+wizard('addapp'),
 api:()=>back()+`<h1>Store API key</h1><div class="dim">Used by POST /access/create. 24 characters or more.</div>`+setting('store_api_key','Store API key'),
-add:()=>back()+form('adm_add',[['name','Name'],['bot_id','Telebot Creator bot ID'],['token','Bot token (optional)'],['description','Description',1],['features','Features (blank reads the command menu)',1],['image','Image link (optional)'],['demo','Demo link (optional)'],['ngn','Price in NGN'],['usd','Price in USD']],'List this bot')+`<div class="card">Write it for me<div class="dim">Choose the bot's export file, or fill in its token or features above.</div><div class="row"></div><input type="file" id="file" accept=".json"><div class="dim" id="count">${names.length} commands loaded</div><div class="row"><button id="draft" class="w wide">Write listing with AI</button></div></div>`,
+add:()=>back()+wizard('add'),
 products:()=>back()+(S.adm.products.map(p=>`<div class="card"><b>${x(p.n)}</b> (${p.on?'active':'hidden'})${['NGN','USD'].map(c=>`<div class="row">${money(p.prices?.[c],c)}</div>${form('adm_price',[['v','New '+c+' price']],'Update '+c,{id:p.id,cur:c})}`).join('')}<div class="row">${btn(p.on?'Hide':'Activate','adm_toggle',{id:p.id},'w')}${btn('Delete','adm_delete',{id:p.id})}</div></div>`).join('')||none('No products yet.')),
 aorders:()=>back()+(S.adm.orders.slice().reverse().map(o=>none(`<b>${x(o.n)}</b>\n${money(o.a,o.c)} · ${x(o.s)}\n${x(o.e)}`)).join('')||none('No orders yet.')),
 ideas:()=>back()+(S.adm.ideas.slice().reverse().map(i=>`<div class="card">${x(i.t)}<div class="dim">From ${x(i.u)}</div>${arr(i.sl).length?phone(i.sl,'i'+i.id):''}<div class="row">${i.s==='available'?'User notified':`<form data-a="adm_ready" data-p="${x(JSON.stringify({id:i.id}))}" style="width:100%"><select name="product"><option value="">No product link</option>${S.adm.products.filter(p=>p.on).map(p=>`<option value="${x(p.id)}">${x(p.n)}</option>`).join('')}</select><button class="w wide">Tell user it is ready</button></form>`}</div></div>`).join('')||none('No ideas yet.')),
@@ -94,7 +131,7 @@ ai:()=>back()+setting('gemini_key','Gemini API key'),
 emojis:()=>back()+form('adm_emoji',[['v','Emoji pack link']],'Import pack')+btn('Reset emojis','adm_emoji',{v:''},'wide')+`<h2>Set one emoji</h2><form data-a="adm_slot" data-p="{}"><select name="slot">${SLOTS.map(([e,l])=>`<option value="${e}">${e} ${l}</option>`).join('')}</select><input name="pack" placeholder="Emoji pack link"><input name="n" inputmode="numeric" placeholder="Emoji number in the pack (1 is first)"><button class="w wide">Save emoji</button></form>`
 };
 function list(){const q=$('q').value.toLowerCase();
-  $('list').innerHTML=(found&&!q?found.map(i=>S.bots.find(b=>b.id===i)).filter(Boolean):S.bots.filter(b=>(b.n+b.d+b.f).toLowerCase().includes(q))).filter(b=>(b.t==='bot')===(cat==='bot')).map(b=>`<div class="card">${/^https:/.test(b.img)?`<img src="${x(b.img)}" alt="">`:''}<h2 style="margin:0">${x(b.n)}</h2><div class="big">${money(b.p,S.cur)}</div><div class="pre">${x(b.d)}</div><div class="dim pre">${x(b.f)}</div><div class="row">${b.sold?`<span class="badge fail">${b.mine?'Sold out: bought by you':'Sold out'}</span>`:b.t==='bot'?btn('Buy now','buy',{id:b.id},'w'):`<button class="w" data-claim="${x(b.id)}">Buy now</button>`}${b.demo?`<button data-url="${x(b.demo)}">Live demo</button>`:''}</div></div>`).join('')||none('No match yet.\n\n'+go('Request this bot','idea','w'))}
+  $('list').innerHTML=(found&&!q?found.map(i=>S.bots.find(b=>b.id===i)).filter(Boolean):S.bots.filter(b=>(b.n+b.d+b.f).toLowerCase().includes(q))).filter(b=>isApp(b)===(cat==='app')).map(b=>`<div class="card">${/^https:/.test(b.img)?`<img src="${x(b.img)}" alt="">`:''}<h2 style="margin:0">${x(b.n)}</h2><div class="big">${money(b.p,S.cur)}</div><div class="pre">${x(b.d)}</div><div class="dim pre">${x(b.f)}</div><div class="row">${b.sold?`<span class="badge fail">${b.mine?'Sold out: bought by you':'Sold out'}</span>`:!isApp(b)?btn('Buy now','buy',{id:b.id},'w'):`<button class="w" data-claim="${x(b.id)}">Buy now</button>`}${b.demo?`<button data-url="${x(b.demo)}">Live demo</button>`:''}</div></div>`).join('')||none('No match yet.\n\n'+go('Request this bot','idea','w'))}
 function show(p){if(!S)return;if(p!==page)scrollTo(0,0);page=p;$('m').innerHTML=P[p]();
   clearTimeout(watch);
   const o=S.orders.find(o=>o.r===pay.ref);
@@ -110,20 +147,28 @@ function show(p){if(!S)return;if(p!==page)scrollTo(0,0);page=p;$('m').innerHTML=
   if(p==='add'){const f=$('m').querySelector('form');[...f.elements].forEach(e=>{if(e.name){e.value=add[e.name]||'';e.oninput=()=>add[e.name]=e.value}});
     $('file').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());names=arr(j.commands).map(c=>String(c.command)).filter(c=>c.startsWith('/')&&!/admin/i.test(c)).slice(0,80);$('count').textContent=names.length+' commands loaded'}catch{toast('That is not a bot export file.')}};
     $('draft').onclick=()=>call('adm_draft',{name:add.name,token:add.token,features:add.features,names})}
-  if(p==='addapp'||p==='api'){const i=$('m').querySelector(p==='api'?'input[name=v]':'input[name=key]');
-    const g=document.createElement('button');g.type='button';g.className='wide';g.textContent='Generate key and copy';i.after(g);
-    g.onclick=async()=>{i.value=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');i.type='text';
-      try{await navigator.clipboard.writeText(i.value);toast('Key generated and copied.')}catch{i.select();toast('Key generated. Copy it from the box.')}}}
-  if(p==='check'){const c=[...document.querySelectorAll('.ck')];c.forEach(e=>e.onchange=()=>$('pay').disabled=!S.email||!c.every(k=>k.checked));$('pay').onclick=()=>call('buy',{id:buyId})}
+  if(p==='api'){const i=$('m').querySelector('input[name=v]');const g=document.createElement('button');g.type='button';g.className='wide';g.textContent='Generate key and copy';i.after(g);g.onclick=()=>gen(i)}
+  if(WIZ[p]){const w=WIZ[p],v=w.v(),s=w.steps[step];
+    if(s){const [k,,,ok,type]=s,f=$('f');if(f)f.oninput=()=>v[k]=f.value.trim();
+      if(type==='key')$('gen').onclick=()=>{gen(f);v[k]=f.value};
+      if(k==='ai'){$('file').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());names=arr(j.commands).map(c=>String(c.command)).filter(c=>c.startsWith('/')&&!/admin/i.test(c)).slice(0,80);$('count').textContent=names.length+' commands loaded'}catch{toast('That is not a bot export file.')}};
+        $('draft').onclick=()=>call('adm_draft',{name:v.name,token:v.token,features:v.features,names})}
+      $('nx').onclick=()=>{if(ok&&!ok(v[k]||''))return toast('Check this step before going on.');step++;show(p)}}}
+  if(p==='check')$('yes').onclick=()=>{if(step<2){step++;show('check')}else call('buy',{id:buyId})};
   $('n').innerHTML=['home','store','orders','invite','me'].map(k=>`<button class="${k===p?'on':''}" data-go="${k}" aria-label="${k==='me'?'Profile':k}">${icon(I[k])}</button>`).join('')}
+async function gen(i){i.value=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');i.type='text';
+  try{await navigator.clipboard.writeText(i.value);toast('Key generated and copied.')}catch{i.select();toast('Key generated. Copy it from the box.')}}
 document.onclick=e=>{const b=e.target.closest('button');if(!b||b.closest('form'))return;const d=b.dataset;
-  if(d.sl){slide[d.sl]=(slide[d.sl]||0)+Number(d.n);show(page)}
+  if(d.step){step=Math.max(0,step+Number(d.step));show(page)}
+  else if(d.type){app.type=d.type;show(page)}
+  else if(d.send){const w=WIZ[d.send];call(w.act,{...w.v(),names:undefined})}
+  else if(d.sl){slide[d.sl]=(slide[d.sl]||0)+Number(d.n);show(page)}
   else if(d.cat!==undefined){cat=d.cat;found=null;show('store')}
   else if(d.claim){claim={b:S.bots.find(b=>b.id===d.claim)};show('claim')}
-  else if(d.go){if(d.go==='store')cat='';show(d.go)}
-  else if(d.a==='buy'&&!d.p.includes('net')&&!d.p.includes('who')){buyId=JSON.parse(d.p).id;show('check')}
+  else if(d.go){if(d.go==='store')cat='';if(WIZ[d.go])step=0;show(d.go)}
+  else if(d.a==='buy'&&!d.p.includes('net')&&!d.p.includes('who')){buyId=JSON.parse(d.p).id;step=0;show('check')}
   else if(d.a){if(d.a==='adm_delete'&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete';return}call(d.a,JSON.parse(d.p))}
-  else if(d.url)tg.openLink(d.url);
+  else if(d.url)openUrl(d.url);
   else if('copy' in d)navigator.clipboard?.writeText(d.copy).then(()=>toast('Copied'),()=>toast('Press and hold the text to copy'));
   else if('share' in d)tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(S.ref));
   else if('support' in d){const s=S.support.replace('@','');/^\w{5,}$/.test(s)?tg.openTelegramLink('https://t.me/'+s):toast(S.support||'No support contact set yet.')}

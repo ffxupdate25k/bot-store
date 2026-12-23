@@ -402,8 +402,8 @@ bots = []
 for x in products:
     price = x.get('prices', {}).get(cur)
     if x.get('active') is True and price is not None:
-        bots.append({'id': str(x.get('id')), 'n': str(x.get('name')), 'p': price, 'd': str(x.get('description') or '')[:300], 'f': str(x.get('features') or '')[:600], 'demo': x.get('demo_url') or '', 'img': x.get('image') or '', 't': x.get('type') or 'bot', 'link': x.get('link') or '', 'sold': bool(x.get('sold')), 'mine': x.get('sold_to') == uid})
-state = {'cur': cur, 'email': email, 'name': str(req.get('name') or ''), 'id': uid, 'bots': bots[-30:],
+        bots.append({'id': str(x.get('id')), 'n': str(x.get('name')), 'p': price, 'd': str(x.get('description') or '')[:300], 'f': str(x.get('features') or '')[:600], 'demo': x.get('demo_url') or '', 'img': x.get('image') or '', 't': x.get('type') if x.get('type') in ['miniapp', 'website'] else 'bot', 'link': x.get('link') or '', 'sold': bool(x.get('sold')), 'mine': x.get('sold_to') == uid})
+state = {'v': 9, 'cur': cur, 'email': email, 'name': str(req.get('name') or ''), 'id': uid, 'bots': bots[-30:],
     'NGN': float(User.getData('store_referral_earned_NGN', user=uid) or 0), 'USD': float(User.getData('store_referral_earned_USD', user=uid) or 0),
     'orders': [{'r': o.get('ref'), 'n': o.get('product'), 'a': o.get('amount'), 'c': o.get('currency'), 's': o.get('status'), 'k': kind(o), 'e': o.get('email'), 'to': o.get('admin_to') or '', 'link': next((z.get('link') for z in products if str(z.get('id')) == str(o.get('product_id')) and z.get('link')), '')} for o in mine[-10:]],
     'total': len(mine), 'done': len([o for o in mine if kind(o) == 'ok']),
