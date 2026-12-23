@@ -34,10 +34,23 @@ function access(req,res){
     }catch(e){console.log('access:',e.message);send(res,502,{ok:false,error:'Could not reach the bot.'})}
   });
 }
+// Apps confirm a key sent to them really came from this store.
+function keycheck(req,res){
+  let raw='';
+  req.on('data',c=>{raw+=c;if(raw.length>2000)req.destroy()});
+  req.on('end',async()=>{
+    try{
+      const key=String(JSON.parse(raw).key||'');
+      const r=await fetch(TBC_WEBHOOK_URL,{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(60000),body:JSON.stringify({secret:API_SECRET,uid:'0',a:'keycheck',p:{key}})});
+      send(res,200,{ok:find(await r.text())?.ok===true});
+    }catch{send(res,502,{ok:false})}
+  });
+}
 http.createServer((req,res)=>{
   const path=req.url.split('?')[0];
   if(req.method==='GET'&&(path==='/'||path==='/index.html'))return send(res,200,fs.readFileSync(__dirname+'/index.html'),'text/html; charset=utf-8');
   if(req.method==='POST'&&path==='/access/create')return access(req,res);
+  if(req.method==='POST'&&path==='/key/check')return keycheck(req,res);
   if(req.method!=='POST'||path!=='/api')return send(res,404,{error:'Not found'});
   let raw='';
   req.on('data',c=>{raw+=c;if(raw.length>20000)req.destroy()});

@@ -24,7 +24,7 @@ select{width:100%;font:inherit;color:#fff;background:#17171c;border:1px solid #f
 </style></head><body><div id="load" role="status"><i></i><b>Bot Store</b></div><div id="t"></div><main id="m"><div class="card">Loading your store…</div></main><nav id="n"></nav>
 <script>
 const tg=window.Telegram.WebApp;tg.ready();tg.expand();
-let S,page='home',pay={rows:[],note:''},busy=false,timer,found=null,buyId='';const slide={};
+let S,page='home',pay={rows:[],note:''},busy=false,timer,found=null,buyId='';if(location.search.includes('go=app'))page='store';const slide={};
 const isApp=b=>b.t==='miniapp'||b.t==='website';
 function openUrl(u){u=String(u||'').trim();if(u.startsWith('@'))u='https://t.me/'+u.slice(1);if(!/^https?:\/\//i.test(u))u='https://'+u;
   try{const l=new URL(u);if(!l.hostname.includes('.'))throw 0;if(/^(t|telegram)\.me$/i.test(l.hostname))tg.openTelegramLink('https://t.me'+l.pathname+l.search);else tg.openLink(l.href)}catch{toast('This link is not working. Contact support.')}}
@@ -48,7 +48,6 @@ addapp:{title:'Sell an app or website',act:'adm_addapp',v:()=>app,steps:[
  ['code','Short code','Your own nickname for this copy, e.g. xmas1. Each must be different.',v=>/^\w{2,20}$/.test(v)],
  ['link','Link the buyer opens','The website, or the Mini App’s bot, e.g. https://t.me/yourbot',link],
  ['url','Server address','Where the app is hosted, e.g. https://yourapp.onrender.com',link],
- ['key','GRANT_KEY','Generate it here, then paste it in that app’s Render settings.',v=>v&&v.length>=24,'key'],
  ['description','Description','Say what it does.',need,'area'],
  ['ngn','Price in NGN','Numbers only.',price,'num'],
  ['usd','Price in USD','Numbers only.',price,'num']]}};
@@ -59,7 +58,7 @@ const wizard=id=>{const w=WIZ[id],v=w.v(),n=w.steps.length,back_=`<button data-s
    :type==='type'?[['miniapp','Mini App'],['website','Website']].map(([o,l])=>`<button class="wide ${v[k]===o?'w':''}" data-type="${o}">${l}</button>`).join('')
    :type==='area'?`<textarea id="f" rows="6">${x(v[k]||'')}</textarea>`
    :`<input id="f" ${type==='num'?'inputmode="decimal"':''} value="${x(v[k]||'')}">${type==='key'?'<button id="gen" class="wide">Generate key and copy</button>':''}`;
-  return `<div class="dim">${w.title} · Step ${step+1} of ${n}</div><h1>${t}</h1><div class="dim">${help}</div><div class="row"></div>${field}<button id="nx" class="w wide">Next</button>${step?back_:''}`};let cat='',claim={},watch,polls=0,done='';let add={},names=[];
+  return `<div class="dim">${w.title} · Step ${step+1} of ${n}</div><h1>${t}</h1><div class="dim">${help}</div><div class="row"></div>${field}<button id="nx" class="w wide">Next</button>${step?back_:''}`};let cat=location.search.includes('go=app')?'app':'',claim={},watch,polls=0,done='';let add={},names=[];
 const $=i=>document.getElementById(i);
 const x=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const num=v=>{const n=Number(v);return Number.isFinite(n)?n:0};
@@ -119,7 +118,7 @@ admin:()=>{const a=S.adm,s=a.stats;return `${S.v>=9?'':'<div class="card"><b>You
 addapp:()=>back()+wizard('addapp'),
 api:()=>back()+`<h1>Store API key</h1><div class="dim">Used by POST /access/create. 24 characters or more.</div>`+setting('store_api_key','Store API key'),
 add:()=>back()+wizard('add'),
-products:()=>back()+(S.adm.products.map(p=>`<div class="card"><b>${x(p.n)}</b> (${p.on?'active':'hidden'})${['NGN','USD'].map(c=>`<div class="row">${money(p.prices?.[c],c)}</div>${form('adm_price',[['v','New '+c+' price']],'Update '+c,{id:p.id,cur:c})}`).join('')}<div class="row">${btn(p.on?'Hide':'Activate','adm_toggle',{id:p.id},'w')}${btn('Delete','adm_delete',{id:p.id})}</div></div>`).join('')||none('No products yet.')),
+products:()=>back()+(S.adm.products.map(p=>`<div class="card"><b>${x(p.n)}</b> (${p.on?'active':'hidden'})${['NGN','USD'].map(c=>`<div class="row">${money(p.prices?.[c],c)}</div>${form('adm_price',[['v','New '+c+' price']],'Update '+c,{id:p.id,cur:c})}`).join('')}<div class="row">${btn(p.on?'Hide':'Activate','adm_toggle',{id:p.id},'w')}${btn('Delete','adm_delete',{id:p.id})}${p.app?btn('Resend key','adm_sync',{id:p.id}):''}</div></div>`).join('')||none('No products yet.')),
 aorders:()=>back()+(S.adm.orders.slice().reverse().map(o=>none(`<b>${x(o.n)}</b>\n${money(o.a,o.c)} · ${x(o.s)}\n${x(o.e)}`)).join('')||none('No orders yet.')),
 ideas:()=>back()+(S.adm.ideas.slice().reverse().map(i=>`<div class="card">${x(i.t)}<div class="dim">From ${x(i.u)}</div>${arr(i.sl).length?phone(i.sl,'i'+i.id):''}<div class="row">${i.s==='available'?'User notified':`<form data-a="adm_ready" data-p="${x(JSON.stringify({id:i.id}))}" style="width:100%"><select name="product"><option value="">No product link</option>${S.adm.products.filter(p=>p.on).map(p=>`<option value="${x(p.id)}">${x(p.n)}</option>`).join('')}</select><button class="w wide">Tell user it is ready</button></form>`}</div></div>`).join('')||none('No ideas yet.')),
 withdrawals:()=>back()+(S.adm.withdrawals.map(w=>`<div class="card"><b>${money(w.amount,w.currency)}</b><div class="pre">User ${x(w.user_id)}\n${x(w.details)}</div><div class="row">${btn('Approve','adm_approve',{id:w.id},'w')}</div></div>`).join('')||none('No pending withdrawals.')),
