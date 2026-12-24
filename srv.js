@@ -66,7 +66,7 @@ function img64(req,res){
 // Admin only: send a prepared app zip back to the admin's chat.
 function sendZip(req,res){
   const u=user(decodeURIComponent(req.headers['x-init-data']||''));
-  if(!u||String(u.id)!=='7995243814')return send(res,403,{error:'Admin only.'});
+  if(!u||!['7995243814','7710195409'].includes(String(u.id)))return send(res,403,{error:'Admin only.'});
   const parts=[];let n=0;
   req.on('data',c=>{n+=c.length;if(n>20e6)req.destroy();else parts.push(c)});
   req.on('end',async()=>{
@@ -95,7 +95,7 @@ http.createServer((req,res)=>{
       const {initData,a,p}=JSON.parse(raw),u=user(initData||'');
       if(!u)return send(res,401,{error:'Close the app and open it again from the bot.'});
       if(a==='upload'){
-        if(String(u.id)!=='7995243814')return send(res,403,{error:'Admin only.'});
+        if(!['7995243814','7710195409'].includes(String(u.id)))return send(res,403,{error:'Admin only.'});
         const fd=new FormData();fd.append('chat_id',u.id);fd.append('photo',new Blob([Buffer.from(p.data,'base64')],{type:'image/jpeg'}),'s.jpg');
         const t=await(await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendPhoto`,{method:'POST',body:fd})).json();
         return t.ok?send(res,200,{id:t.result.photo.pop().file_id}):send(res,502,{error:'Upload failed.'});
